@@ -1,8 +1,45 @@
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
 import session
+
+
+class RolloutPath(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name).resolve()
+        self.enterContext(patch.object(session, "home", self.home))
+        self.thread = "a" * 36
+        self.name = f"rollout-{self.thread}.jsonl"
+        (self.home / "sessions").mkdir()
+        (self.home / "archived_sessions").mkdir()
+
+    def lookup(self, path, prefix=""):
+        return session.path({"id": self.thread, "rollout_path": prefix + str(path)})
+
+    @unittest.skipUnless(session.win, "Windows extended-length paths")
+    def test_extended_drive_paths(self):
+        for folder in ("sessions", "archived_sessions"):
+            path = self.home / folder / self.name
+            for suffix in ("", ".zst"):
+                with self.subTest(folder=folder, suffix=suffix):
+                    actual = Path(str(path) + suffix)
+                    actual.touch()
+                    self.assertEqual(self.lookup(path, "\\\\?\\"), actual)
+                    actual.unlink()
+
+    def test_invalid_paths_are_rejected(self):
+        outside = self.home / self.name
+        outside.touch()
+        wrong_id = self.home / "sessions" / "rollout-other.jsonl"
+        wrong_id.touch()
+        for prefix in ("", "\\\\?\\") if session.win else ("",):
+            for path in (outside, self.home / "sessions" / ".." / self.name, wrong_id):
+                with self.subTest(prefix=prefix, path=path), self.assertRaises(ValueError):
+                    self.lookup(path, prefix)
 
 
 class Transfer(unittest.TestCase):
