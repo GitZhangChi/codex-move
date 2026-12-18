@@ -51,9 +51,21 @@ def get(i):
 
 
 def path(r):
-    p = Path(r["rollout_path"]).resolve()
+    p = Path(r["rollout_path"])
     if not p.exists():
         p = Path(str(p) + ".zst")
+    # Codex may store local drives with the Windows extended-length prefix.
+    if win and re.fullmatch(r"\\\\\?\\[A-Za-z]:", p.drive) and p.is_absolute():
+        local_path = Path(str(p)[4:])
+        check(
+            ".." not in p.parts
+            and p.is_file()
+            and local_path.is_file()
+            and local_path.samefile(p),
+            "missing or unsafe rollout",
+        )
+        p = local_path
+    p = p.resolve()
     check(
         any(p.is_relative_to((home / d).resolve()) for d in ("sessions", "archived_sessions"))
         and p.name.removesuffix(".zst").endswith(r["id"] + ".jsonl")
